@@ -93,3 +93,22 @@ OpenClaw being installed:
 - storage tests
 - contract tests
 - mocked integration tests
+
+## Verification
+
+- build passes
+- unit tests pass
+- planner setup path is documented
+- purge-before-uninstall path is documented
+
+Run the local verification suite with:
+
+```bash
+npm run build
+npm test
+```
+
+Expected artifacts:
+
+- `dist/index.js`
+- `dist/index.d.ts`
