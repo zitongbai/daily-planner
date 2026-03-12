@@ -53,3 +53,23 @@ export async function getCronBinding(
     updatedAt: row.updated_at
   };
 }
+
+export async function listCronBindings(db: DatabaseSync): Promise<CronBinding[]> {
+  const rows = db
+    .prepare("SELECT key, job_id, schedule_hash, updated_at FROM cron_bindings ORDER BY key ASC")
+    .all() as CronBindingRow[];
+
+  return rows.map((row) => ({
+    key: row.key,
+    jobId: row.job_id,
+    scheduleHash: row.schedule_hash,
+    updatedAt: row.updated_at
+  }));
+}
+
+export async function deleteCronBinding(
+  db: DatabaseSync,
+  key: string
+): Promise<void> {
+  db.prepare("DELETE FROM cron_bindings WHERE key = ?").run(key);
+}
