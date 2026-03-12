@@ -1,12 +1,14 @@
 import { existsSync, rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 
+import type { PlannerConfigStore } from "../config/plugin-config.js";
 import { deletePlannerJobs } from "../cron/delete-jobs.js";
 import type { CronClient } from "../cron/sync-job.js";
 
 export async function plannerPurge(args: {
   db: DatabaseSync;
   cronClient: CronClient;
+  configStore: PlannerConfigStore;
   openClawHome: string;
 }): Promise<{ deletedJobs: number }> {
   const deletedJobs = await deletePlannerJobs({
@@ -28,6 +30,16 @@ export async function plannerPurge(args: {
   if (existsSync(plannerDir)) {
     rmSync(plannerDir, { recursive: true, force: true });
   }
+
+  await args.configStore.updateConfig({
+    timezone: undefined,
+    morningTime: undefined,
+    eveningTime: undefined,
+    weeklyReviewDay: undefined,
+    weeklyReviewTime: undefined,
+    proactiveMessaging: true,
+    setupCompleted: false
+  });
 
   return { deletedJobs };
 }

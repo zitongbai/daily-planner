@@ -10,6 +10,10 @@ export type PlannerProfile = {
   weeklyReviewTime: string;
 };
 
+export type PlannerSettings = PlannerProfile & {
+  proactiveMessaging: boolean;
+};
+
 export type PlannerItem = {
   id: string;
   type: ItemType;

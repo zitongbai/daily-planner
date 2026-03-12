@@ -4,6 +4,9 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  createMemoryPlannerConfigStore
+} from "../../src/config/plugin-config";
+import {
   createMemoryCronClient,
   createPlannerCronDefinition,
   ensureDefaultJobs
@@ -42,22 +45,27 @@ describe("planner lifecycle commands", () => {
     tempDirs.push(baseDir);
     const db = createPlannerDatabase(baseDir);
     const cronClient = createMemoryCronClient();
+    const configStore = createMemoryPlannerConfigStore();
 
     await plannerSetup({
       db,
       cronClient,
+      configStore,
       openClawHome: baseDir,
       profile: {
         timezone: "Asia/Shanghai",
         morningTime: "08:30",
         eveningTime: "21:30",
         weeklyReviewDay: "SU",
-        weeklyReviewTime: "20:00"
+        weeklyReviewTime: "20:00",
+        proactiveMessaging: true
       }
     });
 
     const binding = await getCronBinding(db, "morning");
     expect(binding?.jobId).toBe("personal-planner:morning");
+    const config = await configStore.getConfig();
+    expect(config.setupCompleted).toBe(true);
     db.close();
   });
 
@@ -66,6 +74,9 @@ describe("planner lifecycle commands", () => {
     tempDirs.push(baseDir);
     const db = createPlannerDatabase(baseDir);
     const cronClient = createMemoryCronClient();
+    const configStore = createMemoryPlannerConfigStore({
+      setupCompleted: true
+    });
 
     await ensureDefaultJobs({
       db,
@@ -76,16 +87,64 @@ describe("planner lifecycle commands", () => {
         eveningTime: "21:30",
         weeklyReviewDay: "SU",
         weeklyReviewTime: "20:00"
-      })
+      }),
+      proactiveMessaging: true
     });
 
     const result = await plannerPurge({
       db,
       cronClient,
+      configStore,
       openClawHome: baseDir
     });
 
     expect(result.deletedJobs).toBe(3);
     expect(cronClient.listJobs()).toEqual([]);
+    const config = await configStore.getConfig();
+    expect(config.setupCompleted).toBe(false);
+  });
+
+  it("reconfigure disables proactive jobs when reminders are turned off", async () => {
+    const baseDir = mkdtempSync(path.join(tmpdir(), "planner-reconfigure-"));
+    tempDirs.push(baseDir);
+    const db = createPlannerDatabase(baseDir);
+    const cronClient = createMemoryCronClient();
+    const configStore = createMemoryPlannerConfigStore({
+      setupCompleted: true,
+      proactiveMessaging: true
+    });
+
+    await ensureDefaultJobs({
+      db,
+      cronClient,
+      definitions: createPlannerCronDefinition({
+        timezone: "Asia/Shanghai",
+        morningTime: "08:30",
+        eveningTime: "21:30",
+        weeklyReviewDay: "SU",
+        weeklyReviewTime: "20:00"
+      }),
+      proactiveMessaging: true
+    });
+
+    const result = await import("../../src/commands/planner-reconfigure").then(({ plannerReconfigure }) =>
+      plannerReconfigure({
+        db,
+        cronClient,
+        configStore,
+        profile: {
+          timezone: "Asia/Shanghai",
+          morningTime: "08:30",
+          eveningTime: "21:30",
+          weeklyReviewDay: "SU",
+          weeklyReviewTime: "20:00",
+          proactiveMessaging: false
+        }
+      })
+    );
+
+    expect(result.syncedJobs).toBe(0);
+    expect(cronClient.listJobs()).toEqual([]);
+    db.close();
   });
 });

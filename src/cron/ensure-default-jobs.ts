@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import { saveCronBinding } from "../storage/repos/cron-bindings.js";
+import { deletePlannerJobs } from "./delete-jobs.js";
 import { buildEveningPrompt, buildMorningPrompt, buildWeeklyPrompt } from "./prompts.js";
 import { getDefaultPlannerJobNames } from "./names.js";
 import { syncCronJob, type CronClient, type PlannerCronDefinition, type PlannerCronJob } from "./sync-job.js";
@@ -43,7 +44,17 @@ export async function ensureDefaultJobs(args: {
   db: DatabaseSync;
   cronClient: CronClient;
   definitions: PlannerCronDefinition[];
+  proactiveMessaging: boolean;
 }): Promise<number> {
+  if (!args.proactiveMessaging) {
+    await deletePlannerJobs({
+      db: args.db,
+      cronClient: args.cronClient
+    });
+
+    return 0;
+  }
+
   for (const definition of args.definitions) {
     const synced = await syncCronJob(args.cronClient, definition);
     await saveCronBinding(args.db, definition.key, synced.jobId, synced.scheduleHash);
