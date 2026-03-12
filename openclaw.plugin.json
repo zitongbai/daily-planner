@@ -1,0 +1,48 @@
+{
+  "id": "personal-planner",
+  "name": "Personal Planner",
+  "version": "0.1.0",
+  "description": "A planning assistant plugin with bundled skill, persistent memory, and scheduled reviews.",
+  "skills": [
+    "skills"
+  ],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "enabled": {
+        "type": "boolean",
+        "default": true
+      },
+      "timezone": {
+        "type": "string"
+      },
+      "morningTime": {
+        "type": "string"
+      },
+      "eveningTime": {
+        "type": "string"
+      },
+      "weeklyReviewDay": {
+        "type": "string",
+        "default": "SU"
+      },
+      "weeklyReviewTime": {
+        "type": "string"
+      },
+      "proactiveMessaging": {
+        "type": "boolean",
+        "default": true
+      },
+      "setupCompleted": {
+        "type": "boolean",
+        "default": false
+      }
+    },
+    "required": [
+      "enabled",
+      "proactiveMessaging",
+      "setupCompleted"
+    ]
+  }
+}

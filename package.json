@@ -1,0 +1,28 @@
+{
+  "name": "@xiaobaige/openclaw-personal-planner",
+  "version": "0.1.0",
+  "description": "OpenClaw personal planner plugin with bundled skill, local planner memory, and scheduled reviews.",
+  "license": "MIT",
+  "private": false,
+  "type": "module",
+  "files": [
+    "dist",
+    "skills",
+    "openclaw.plugin.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "openclaw": {
+    "extensions": [
+      "./dist/index.js"
+    ]
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2"
+  }
+}
