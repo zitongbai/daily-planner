@@ -16,15 +16,17 @@ export type OpenClawMessengerRuntime = {
 };
 
 export type OpenClawPluginRuntime = {
-  pluginId: string;
-  openClawHome: string;
+  version?: string;
   config: OpenClawRuntimeConfig;
-  cron: OpenClawCronRuntime;
-  messenger: OpenClawMessengerRuntime;
+  state: {
+    resolveStateDir(): string;
+  };
+  cron?: OpenClawCronRuntime;
 };
 
 export type OpenClawToolDefinition = {
   name: string;
+  label?: string;
   description: string;
   parameters: Record<string, unknown>;
   execute: (toolCallId: string, params: Record<string, unknown>) => Promise<unknown>;
@@ -32,28 +34,64 @@ export type OpenClawToolDefinition = {
 
 export type OpenClawCliRegistration = {
   commands: string[];
-  description: string;
 };
 
 export type OpenClawServiceDefinition = {
   id: string;
-  start: () => Promise<void>;
-  stop?: () => Promise<void>;
+  start(ctx: {
+    config: Record<string, unknown>;
+    workspaceDir?: string;
+    stateDir: string;
+    logger: {
+      info(message: string, meta?: Record<string, unknown>): void;
+      warn(message: string, meta?: Record<string, unknown>): void;
+      error(message: string, meta?: Record<string, unknown>): void;
+    };
+  }): Promise<void> | void;
+  stop?(ctx: {
+    config: Record<string, unknown>;
+    workspaceDir?: string;
+    stateDir: string;
+    logger: {
+      info(message: string, meta?: Record<string, unknown>): void;
+      warn(message: string, meta?: Record<string, unknown>): void;
+      error(message: string, meta?: Record<string, unknown>): void;
+    };
+  }): Promise<void> | void;
 };
 
 export type OpenClawPluginApi = {
+  id: string;
+  name: string;
+  config: Record<string, unknown>;
+  pluginConfig?: Record<string, unknown>;
   runtime: OpenClawPluginRuntime;
+  logger: {
+    info(message: string, meta?: Record<string, unknown>): void;
+    warn(message: string, meta?: Record<string, unknown>): void;
+    error(message: string, meta?: Record<string, unknown>): void;
+  };
   registerTool(definition: OpenClawToolDefinition): void;
   registerCli(
-    setup: unknown,
+    setup: (ctx: { program: unknown; config: Record<string, unknown>; workspaceDir?: string; logger: OpenClawPluginApi["logger"] }) => void | Promise<void>,
     meta: OpenClawCliRegistration
   ): void;
   registerService(definition: OpenClawServiceDefinition): void;
+  registerCommand?(definition: {
+    name: string;
+    description: string;
+    acceptsArgs?: boolean;
+    handler(ctx: { args?: string; channel: string }): Promise<{ text: string }> | { text: string };
+  }): void;
 };
 
 export function createOpenClawCronClient(
-  runtime: OpenClawCronRuntime
-): CronClient {
+  runtime?: OpenClawCronRuntime
+): CronClient | undefined {
+  if (!runtime) {
+    return undefined;
+  }
+
   const jobs = new Map<string, PlannerCronJob>();
 
   return {

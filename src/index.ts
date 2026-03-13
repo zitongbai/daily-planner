@@ -5,7 +5,6 @@ import { plannerReconfigure } from "./commands/planner-reconfigure.js";
 import { plannerSetup } from "./commands/planner-setup.js";
 import { buildPlannerStatus } from "./commands/planner-status.js";
 import { runPlannerBootstrap } from "./install/bootstrap.js";
-import { createPlannerCronDefinition } from "./cron/ensure-default-jobs.js";
 import { createPlannerDatabase } from "./storage/db.js";
 import { listCronBindings } from "./storage/repos/cron-bindings.js";
 import { capturePlannerItem } from "./tools/planner_capture_item.js";
@@ -22,10 +21,18 @@ import {
 export type OpenClawPlugin = {
   id: string;
   name: string;
-  register(api: OpenClawPluginApi): Promise<void>;
+  description: string;
+  register(api: OpenClawPluginApi): Promise<void> | void;
 };
 
-type PlannerRuntime = ReturnType<typeof createPlannerRuntime>;
+type PlannerRuntime = {
+  db: ReturnType<typeof createPlannerDatabase>;
+  configStore: ReturnType<typeof createOpenClawConfigStore>;
+  cronClient?: ReturnType<typeof createOpenClawCronClient>;
+  stateDir: string;
+};
+
+type PlannerCliCommand = "setup" | "status" | "reconfigure" | "export" | "purge";
 
 type CliCommandBuilder = {
   description(text: string): CliCommandBuilder;
@@ -35,50 +42,49 @@ type CliCommandBuilder = {
   command(name: string): CliCommandBuilder;
 };
 
-function createPlannerRuntime(api: OpenClawPluginApi) {
-  const db = createPlannerDatabase(api.runtime.openClawHome);
-  const configStore = createOpenClawConfigStore({
-    pluginId: api.runtime.pluginId,
-    runtimeConfig: api.runtime.config
-  });
-  const cronClient = createOpenClawCronClient(api.runtime.cron);
-  const messenger = {
-    async sendOnboardingMessage(message: string) {
-      await api.runtime.messenger.sendMessage(message);
-    }
-  };
+function resolvePlannerStateDir(api: OpenClawPluginApi, stateDir?: string): string {
+  return stateDir ?? api.runtime.state.resolveStateDir();
+}
+
+function createPlannerRuntime(api: OpenClawPluginApi, stateDir?: string): PlannerRuntime {
+  const resolvedStateDir = resolvePlannerStateDir(api, stateDir);
 
   return {
-    db,
-    configStore,
-    cronClient,
-    messenger,
-    openClawHome: api.runtime.openClawHome
+    db: createPlannerDatabase(resolvedStateDir),
+    configStore: createOpenClawConfigStore({
+      pluginId: api.id,
+      runtimeConfig: api.runtime.config
+    }),
+    cronClient: createOpenClawCronClient(api.runtime.cron),
+    stateDir: resolvedStateDir
   };
 }
 
-async function buildRuntimePlannerStatus(args: {
-  openClawHome: string;
-  configStore: ReturnType<typeof createOpenClawConfigStore>;
-}) {
-  const config = await args.configStore.getConfig();
-  const db = createPlannerDatabase(args.openClawHome);
-  const bindings = await listCronBindings(db);
-  db.close();
+async function withPlannerRuntime<T>(
+  api: OpenClawPluginApi,
+  fn: (runtime: PlannerRuntime) => Promise<T>,
+  stateDir?: string
+): Promise<T> {
+  const runtime = createPlannerRuntime(api, stateDir);
 
-  const expectedJobCount = createPlannerCronDefinition({
-    timezone: config.timezone ?? "UTC",
-    morningTime: config.morningTime ?? "09:00",
-    eveningTime: config.eveningTime ?? "21:00",
-    weeklyReviewDay: config.weeklyReviewDay ?? "SU",
-    weeklyReviewTime: config.weeklyReviewTime ?? "20:00"
-  }).length;
+  try {
+    return await fn(runtime);
+  } finally {
+    runtime.db.close();
+  }
+}
+
+async function buildRuntimePlannerStatus(runtime: PlannerRuntime) {
+  const config = await runtime.configStore.getConfig();
+  const bindings = await listCronBindings(runtime.db);
 
   const cronHealth = !config.setupCompleted
     ? "missing"
-    : !config.proactiveMessaging || bindings.length === expectedJobCount
+    : !config.proactiveMessaging
       ? "healthy"
-      : "missing";
+      : bindings.length > 0
+        ? "healthy"
+        : "missing";
 
   return buildPlannerStatus({
     setupCompleted: config.setupCompleted,
@@ -86,76 +92,185 @@ async function buildRuntimePlannerStatus(args: {
   });
 }
 
-function registerPlannerCliCommands(program: CliCommandBuilder, runtime: PlannerRuntime) {
-  program
+async function runPlannerCliCommand(args: {
+  action: PlannerCliCommand;
+  api: OpenClawPluginApi;
+  profile?: Parameters<typeof plannerSetup>[0]["profile"];
+}): Promise<string | { deletedJobs: number } | { syncedJobs: number } | { createdJobs: number } | Awaited<ReturnType<typeof buildPlannerStatus>>> {
+  return withPlannerRuntime(args.api, async (runtime) => {
+    switch (args.action) {
+      case "setup":
+        if (!args.profile) {
+          throw new Error("planner setup requires profile settings");
+        }
+        return plannerSetup({
+          db: runtime.db,
+          cronClient: runtime.cronClient ?? {
+            async upsertJob() {
+              return { jobId: "planner-noop" };
+            },
+            async deleteJob() {},
+            listJobs() {
+              return [];
+            }
+          },
+          configStore: runtime.configStore,
+          openClawHome: runtime.stateDir,
+          profile: args.profile
+        });
+      case "status":
+        return buildRuntimePlannerStatus(runtime);
+      case "reconfigure":
+        if (!args.profile) {
+          throw new Error("planner reconfigure requires profile settings");
+        }
+        return plannerReconfigure({
+          db: runtime.db,
+          cronClient: runtime.cronClient ?? {
+            async upsertJob() {
+              return { jobId: "planner-noop" };
+            },
+            async deleteJob() {},
+            listJobs() {
+              return [];
+            }
+          },
+          configStore: runtime.configStore,
+          profile: args.profile
+        });
+      case "export":
+        return plannerExport({ db: runtime.db });
+      case "purge":
+        return plannerPurge({
+          db: runtime.db,
+          cronClient: runtime.cronClient ?? {
+            async upsertJob() {
+              return { jobId: "planner-noop" };
+            },
+            async deleteJob() {},
+            listJobs() {
+              return [];
+            }
+          },
+          configStore: runtime.configStore,
+          openClawHome: runtime.stateDir
+        });
+    }
+  });
+}
+
+function printPlannerCliResult(
+  result: string | { deletedJobs: number } | { syncedJobs: number } | { createdJobs: number } | Awaited<ReturnType<typeof buildPlannerStatus>>
+) {
+  if (typeof result === "string") {
+    console.log(result);
+    return;
+  }
+
+  if ("summary" in result) {
+    console.log(result.summary);
+    return;
+  }
+
+  console.log(JSON.stringify(result, null, 2));
+}
+
+function registerPlannerCliCommands(program: CliCommandBuilder, api: OpenClawPluginApi) {
+  const planner = program
+    .command("planner")
+    .description("Personal planner management commands.");
+
+  planner
     .command("setup")
     .description("Run first-time planner setup and create default reminder jobs.")
-    .action(async (profile: Parameters<typeof plannerSetup>[0]["profile"]) =>
-      plannerCliHandler({
+    .action(async (profile: Parameters<typeof plannerSetup>[0]["profile"]) => {
+      const result = await runPlannerCliCommand({
         action: "setup",
-        profile,
-        runtime
-      })
-    );
+        api,
+        profile
+      });
+      printPlannerCliResult(result);
+    });
 
-  program
+  planner
     .command("status")
     .description("Show planner setup state and cron health.")
-    .action(async () =>
-      plannerCliHandler({
+    .action(async () => {
+      const result = await runPlannerCliCommand({
         action: "status",
-        runtime
-      })
-    );
+        api
+      });
+      printPlannerCliResult(result);
+    });
 
-  program
+  planner
     .command("reconfigure")
     .description("Update planner schedule settings and resync reminder jobs.")
-    .action(async (profile: Parameters<typeof plannerSetup>[0]["profile"]) =>
-      plannerCliHandler({
+    .action(async (profile: Parameters<typeof plannerSetup>[0]["profile"]) => {
+      const result = await runPlannerCliCommand({
         action: "reconfigure",
-        profile,
-        runtime
-      })
-    );
+        api,
+        profile
+      });
+      printPlannerCliResult(result);
+    });
 
-  program
+  planner
     .command("export")
     .description("Export planner profile, items, and check-ins as JSON.")
-    .action(async () =>
-      plannerCliHandler({
+    .action(async () => {
+      const result = await runPlannerCliCommand({
         action: "export",
-        runtime
-      })
-    );
+        api
+      });
+      printPlannerCliResult(result);
+    });
 
-  program
+  planner
     .command("purge")
     .description("Delete planner-owned jobs and local planner data before uninstall.")
-    .action(async () =>
-      plannerCliHandler({
+    .action(async () => {
+      const result = await runPlannerCliCommand({
         action: "purge",
-        runtime
-      })
-    );
+        api
+      });
+      printPlannerCliResult(result);
+    });
 }
 
 const plugin: OpenClawPlugin = {
   id: "personal-planner",
   name: "Personal Planner",
-  async register(api) {
-    const runtime = createPlannerRuntime(api);
-
+  description: "A planning assistant plugin with bundled skill, persistent memory, and scheduled reviews.",
+  register(api) {
     api.registerCli(
-      (program: CliCommandBuilder) => registerPlannerCliCommands(program, runtime),
-      {
-        commands: ["planner"],
-        description: "Personal planner management commands"
-      }
+      ({ program }) => registerPlannerCliCommands(program as CliCommandBuilder, api),
+      { commands: ["planner"] }
     );
+
+    api.registerCommand?.({
+      name: "planner",
+      description: "Show planner status and setup guidance.",
+      acceptsArgs: true,
+      handler: async (ctx) => {
+        const action = (ctx.args?.trim().split(/\s+/)[0] ?? "status").toLowerCase();
+        if (action !== "status" && action !== "help") {
+          return {
+            text: "Planner command supports `status` in chat. Use `openclaw planner ...` for setup, export, reconfigure, and purge."
+          };
+        }
+
+        const result = await runPlannerCliCommand({
+          action: "status",
+          api
+        });
+        return { text: (result as Awaited<ReturnType<typeof buildPlannerStatus>>).summary };
+      }
+    });
 
     api.registerTool({
       name: "planner_capture_item",
+      label: "Planner Capture Item",
       description: "Capture a natural-language task, project, habit, or goal into planner storage.",
       parameters: {
         type: "object",
@@ -165,16 +280,19 @@ const plugin: OpenClawPlugin = {
         },
         required: ["input"]
       },
-      async execute(_toolCallId, params) {
-        return capturePlannerItem({
-          db: runtime.db,
-          input: String(params.input ?? "")
-        });
+      async execute(_toolCallId: string, params: Record<string, unknown>) {
+        return withPlannerRuntime(api, async (runtime) =>
+          capturePlannerItem({
+            db: runtime.db,
+            input: String(params.input ?? "")
+          })
+        );
       }
-    });
+    } as any);
 
     api.registerTool({
       name: "planner_query_items",
+      label: "Planner Query Items",
       description: "Query planner items by type and status.",
       parameters: {
         type: "object",
@@ -184,17 +302,20 @@ const plugin: OpenClawPlugin = {
           status: { type: "string" }
         }
       },
-      async execute(_toolCallId, params) {
-        return queryPlannerItems({
-          db: runtime.db,
-          type: typeof params.type === "string" ? params.type as never : undefined,
-          status: typeof params.status === "string" ? params.status as never : undefined
-        });
+      async execute(_toolCallId: string, params: Record<string, unknown>) {
+        return withPlannerRuntime(api, async (runtime) =>
+          queryPlannerItems({
+            db: runtime.db,
+            type: typeof params.type === "string" ? params.type as never : undefined,
+            status: typeof params.status === "string" ? params.status as never : undefined
+          })
+        );
       }
-    });
+    } as any);
 
     api.registerTool({
       name: "planner_get_daily_context",
+      label: "Planner Daily Context",
       description: "Build a concise list of the most relevant planner items for today.",
       parameters: {
         type: "object",
@@ -204,16 +325,19 @@ const plugin: OpenClawPlugin = {
         },
         required: ["now"]
       },
-      async execute(_toolCallId, params) {
-        return buildDailyPlanningContext({
-          db: runtime.db,
-          now: String(params.now ?? new Date().toISOString())
-        });
+      async execute(_toolCallId: string, params: Record<string, unknown>) {
+        return withPlannerRuntime(api, async (runtime) =>
+          buildDailyPlanningContext({
+            db: runtime.db,
+            now: String(params.now ?? new Date().toISOString())
+          })
+        );
       }
-    });
+    } as any);
 
     api.registerTool({
       name: "planner_record_checkin",
+      label: "Planner Record Checkin",
       description: "Persist an evening or weekly review check-in.",
       parameters: {
         type: "object",
@@ -226,19 +350,22 @@ const plugin: OpenClawPlugin = {
         },
         required: ["kind", "content"]
       },
-      async execute(_toolCallId, params) {
-        return recordPlannerCheckin({
-          db: runtime.db,
-          kind: params.kind === "weekly" ? "weekly" : "evening",
-          content: String(params.content ?? ""),
-          summary: typeof params.summary === "string" ? params.summary : null,
-          hurdles: typeof params.hurdles === "string" ? params.hurdles : null
-        });
+      async execute(_toolCallId: string, params: Record<string, unknown>) {
+        return withPlannerRuntime(api, async (runtime) =>
+          recordPlannerCheckin({
+            db: runtime.db,
+            kind: params.kind === "weekly" ? "weekly" : "evening",
+            content: String(params.content ?? ""),
+            summary: typeof params.summary === "string" ? params.summary : null,
+            hurdles: typeof params.hurdles === "string" ? params.hurdles : null
+          })
+        );
       }
-    });
+    } as any);
 
     api.registerTool({
       name: "planner_update_item",
+      label: "Planner Update Item",
       description: "Update planner item status or progress metadata.",
       parameters: {
         type: "object",
@@ -251,20 +378,23 @@ const plugin: OpenClawPlugin = {
         },
         required: ["id"]
       },
-      async execute(_toolCallId, params) {
-        return updatePlannerItem({
-          db: runtime.db,
-          id: String(params.id ?? ""),
-          status: typeof params.status === "string" ? params.status as never : undefined,
-          details: typeof params.details === "string" ? params.details : null,
-          lastProgressAt:
-            typeof params.lastProgressAt === "string" ? params.lastProgressAt : null
-        });
+      async execute(_toolCallId: string, params: Record<string, unknown>) {
+        return withPlannerRuntime(api, async (runtime) =>
+          updatePlannerItem({
+            db: runtime.db,
+            id: String(params.id ?? ""),
+            status: typeof params.status === "string" ? params.status as never : undefined,
+            details: typeof params.details === "string" ? params.details : null,
+            lastProgressAt:
+              typeof params.lastProgressAt === "string" ? params.lastProgressAt : null
+          })
+        );
       }
-    });
+    } as any);
 
     api.registerTool({
       name: "planner_get_weekly_review_context",
+      label: "Planner Weekly Context",
       description: "Summarize recent planner activity for the weekly review.",
       parameters: {
         type: "object",
@@ -272,64 +402,37 @@ const plugin: OpenClawPlugin = {
         properties: {}
       },
       async execute() {
-        return buildWeeklyReviewContext({
-          db: runtime.db
-        });
+        return withPlannerRuntime(api, async (runtime) =>
+          buildWeeklyReviewContext({
+            db: runtime.db
+          })
+        );
       }
-    });
+    } as any);
 
     api.registerService({
       id: "planner-runtime",
-      async start() {
-        const config = await runtime.configStore.getConfig();
-        await runPlannerBootstrap({
-          db: runtime.db,
-          cronClient: runtime.cronClient,
-          messenger: runtime.messenger,
-          config
-        });
-      },
-      async stop() {
-        runtime.db.close();
+      async start(ctx) {
+        await withPlannerRuntime(
+          api,
+          async (runtime) => {
+            const config = await runtime.configStore.getConfig();
+            await runPlannerBootstrap({
+              db: runtime.db,
+              cronClient: runtime.cronClient,
+              messenger: {
+                async sendOnboardingMessage(message: string) {
+                  ctx.logger.info(message);
+                }
+              },
+              config
+            });
+          },
+          ctx.stateDir
+        );
       }
     });
   }
 };
-
-export async function plannerCliHandler(args: {
-  action: "setup" | "status" | "reconfigure" | "export" | "purge";
-  profile?: Parameters<typeof plannerSetup>[0]["profile"];
-  runtime: ReturnType<typeof createPlannerRuntime>;
-}) {
-  switch (args.action) {
-    case "setup":
-      if (!args.profile) {
-        throw new Error("planner setup requires profile settings");
-      }
-      return plannerSetup({
-        ...args.runtime,
-        profile: args.profile
-      });
-    case "status":
-      return buildRuntimePlannerStatus({
-        openClawHome: args.runtime.openClawHome,
-        configStore: args.runtime.configStore
-      });
-    case "reconfigure":
-      if (!args.profile) {
-        throw new Error("planner reconfigure requires profile settings");
-      }
-      return plannerReconfigure({
-        db: args.runtime.db,
-        cronClient: args.runtime.cronClient,
-        configStore: args.runtime.configStore,
-        profile: args.profile
-      });
-    case "export":
-      return plannerExport({ db: args.runtime.db });
-    case "purge":
-      return plannerPurge(args.runtime);
-  }
-}
 
 export default plugin;

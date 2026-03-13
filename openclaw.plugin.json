@@ -39,10 +39,6 @@
         "default": false
       }
     },
-    "required": [
-      "enabled",
-      "proactiveMessaging",
-      "setupCompleted"
-    ]
+    "required": []
   }
 }

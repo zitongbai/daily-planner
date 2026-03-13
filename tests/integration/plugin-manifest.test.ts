@@ -9,11 +9,14 @@ describe("openclaw plugin manifest", () => {
   it("declares bundled skills and config in the plugin manifest", () => {
     const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
       skills?: string[];
-      configSchema?: object;
+      configSchema?: {
+        required?: string[];
+      };
     };
 
     expect(manifest.skills).toContain("skills/personal-planner");
     expect(manifest.configSchema).toBeDefined();
+    expect(manifest.configSchema?.required ?? []).toEqual([]);
   });
 
   it("declares the compiled extension entry in package.json", () => {

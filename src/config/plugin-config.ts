@@ -17,11 +17,8 @@ export type PlannerConfigStore = {
 };
 
 export type OpenClawRuntimeConfig = {
-  getConfig(pluginId: string): Promise<Partial<PlannerPluginConfig> | undefined>;
-  updateConfig(
-    pluginId: string,
-    next: PlannerPluginConfig
-  ): Promise<Partial<PlannerPluginConfig> | undefined>;
+  loadConfig(): Promise<Record<string, unknown> | undefined> | Record<string, unknown> | undefined;
+  writeConfigFile(next: Record<string, unknown>): Promise<void> | void;
 };
 
 function applyPlannerConfigDefaults(
@@ -60,9 +57,22 @@ export function createOpenClawConfigStore(args: {
   pluginId: string;
   runtimeConfig: OpenClawRuntimeConfig;
 }): PlannerConfigStore {
+  async function readPluginConfig(): Promise<Partial<PlannerPluginConfig> | undefined> {
+    const cfg = await args.runtimeConfig.loadConfig();
+    const plugins = cfg?.plugins as { entries?: Record<string, { config?: unknown }> } | undefined;
+    const pluginEntry = plugins?.entries?.[args.pluginId];
+    const pluginConfig = pluginEntry?.config;
+
+    if (!pluginConfig || typeof pluginConfig !== "object") {
+      return undefined;
+    }
+
+    return pluginConfig as Partial<PlannerPluginConfig>;
+  }
+
   return {
     async getConfig() {
-      const current = await args.runtimeConfig.getConfig(args.pluginId);
+      const current = await readPluginConfig();
       return applyPlannerConfigDefaults(current);
     },
     async updateConfig(patch) {
@@ -71,8 +81,24 @@ export function createOpenClawConfigStore(args: {
         ...current,
         ...patch
       });
-      const updated = await args.runtimeConfig.updateConfig(args.pluginId, next);
-      return applyPlannerConfigDefaults(updated ?? next);
+      const cfg = (await args.runtimeConfig.loadConfig()) ?? {};
+      const nextCfg = {
+        ...cfg,
+        plugins: {
+          ...((cfg.plugins as Record<string, unknown> | undefined) ?? {}),
+          entries: {
+            ...((((cfg.plugins as { entries?: Record<string, unknown> } | undefined)?.entries) ?? {})),
+            [args.pluginId]: {
+              ...((((cfg.plugins as { entries?: Record<string, { enabled?: boolean; hooks?: unknown; config?: unknown }> } | undefined)?.entries?.[args.pluginId]) ?? {})),
+              enabled: true,
+              config: next
+            }
+          }
+        }
+      } as Record<string, unknown>;
+
+      await args.runtimeConfig.writeConfigFile(nextCfg);
+      return applyPlannerConfigDefaults(next);
     }
   };
 }

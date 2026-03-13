@@ -30,31 +30,55 @@ describe("plugin registration", () => {
     const registered = {
       cli: [] as Array<{ setup: unknown; meta: unknown }>,
       tools: [] as Array<{ name: string; description: string; execute: unknown }>,
-      services: [] as Array<{ id: string; start: unknown; stop?: unknown }>
+      services: [] as Array<{ id: string; start: unknown; stop?: unknown }>,
+      commands: [] as Array<{ name: string; handler: unknown }>
     };
     const cronJobs: Array<{ jobName: string }> = [];
     const configState = {
-      enabled: true,
-      proactiveMessaging: true,
-      setupCompleted: true,
-      timezone: "Asia/Shanghai",
-      morningTime: "08:30",
-      eveningTime: "21:30",
-      weeklyReviewDay: "SU",
-      weeklyReviewTime: "20:00"
+      plugins: {
+        entries: {
+          "personal-planner": {
+            config: {
+              enabled: true,
+              proactiveMessaging: true,
+              setupCompleted: true,
+              timezone: "Asia/Shanghai",
+              morningTime: "08:30",
+              eveningTime: "21:30",
+              weeklyReviewDay: "SU",
+              weeklyReviewTime: "20:00"
+            }
+          }
+        }
+      }
     };
 
     await plugin.register({
+      id: "personal-planner",
+      name: "Personal Planner",
+      config: configState,
+      pluginConfig: {
+        enabled: true,
+        proactiveMessaging: true,
+        setupCompleted: true
+      },
+      logger: {
+        info() {},
+        warn() {},
+        error() {}
+      },
       runtime: {
-        pluginId: "personal-planner",
-        openClawHome: baseDir,
         config: {
-          async getConfig() {
+          loadConfig() {
             return { ...configState };
           },
-          async updateConfig(next) {
+          async writeConfigFile(next) {
             Object.assign(configState, next);
-            return { ...configState };
+          }
+        },
+        state: {
+          resolveStateDir() {
+            return baseDir;
           }
         },
         cron: {
@@ -63,9 +87,6 @@ describe("plugin registration", () => {
             return { jobId: job.jobName };
           },
           async deleteJob() {}
-        },
-        messenger: {
-          async sendMessage() {}
         }
       },
       registerCli(setup, meta) {
@@ -76,15 +97,18 @@ describe("plugin registration", () => {
       },
       registerService(service) {
         registered.services.push(service);
+      },
+      registerCommand(command) {
+        registered.commands.push(command);
       }
     });
 
     expect(registered.cli).toHaveLength(1);
     expect(registered.tools).toHaveLength(6);
     expect(registered.services).toHaveLength(1);
+    expect(registered.commands).toHaveLength(1);
     expect(registered.cli[0]?.meta).toMatchObject({
-      commands: ["planner"],
-      description: "Personal planner management commands"
+      commands: ["planner"]
     });
     expect(typeof registered.cli[0]?.setup).toBe("function");
 
@@ -114,10 +138,11 @@ describe("plugin registration", () => {
       }
     });
 
-    (registered.cli[0]?.setup as (program: ReturnType<typeof createBuilder>) => void)(
-      createBuilder()
-    );
+    (registered.cli[0]?.setup as (ctx: { program: ReturnType<typeof createBuilder> }) => void)({
+      program: createBuilder()
+    });
     expect(subcommands).toEqual([
+      "planner",
       "setup",
       "status",
       "reconfigure",
@@ -127,7 +152,15 @@ describe("plugin registration", () => {
 
     const service = registered.services[0];
     expect(service?.id).toBe("planner-runtime");
-    await service?.start?.();
+    await service?.start?.({
+      config: configState,
+      stateDir: baseDir,
+      logger: {
+        info() {},
+        warn() {},
+        error() {}
+      }
+    });
     expect(cronJobs).toHaveLength(3);
   });
 });
