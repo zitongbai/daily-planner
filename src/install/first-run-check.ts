@@ -3,7 +3,9 @@ export type BootstrapCheckInput = {
   timezone?: string | null;
   morningTime?: string | null;
   eveningTime?: string | null;
+  weeklyReviewDay?: string | null;
   weeklyReviewTime?: string | null;
+  proactiveMessaging?: boolean | null;
 };
 
 export type BootstrapState =
