@@ -1,4 +1,5 @@
 import { createOpenClawConfigStore } from "./config/plugin-config.js";
+import { resolvePlannerCliProfile, type PlannerCliProfileOptions } from "./cli/planner-profile.js";
 import { plannerExport } from "./commands/planner-export.js";
 import { plannerPurge } from "./commands/planner-purge.js";
 import { plannerReconfigure } from "./commands/planner-reconfigure.js";
@@ -55,7 +56,11 @@ function createPlannerRuntime(api: OpenClawPluginApi, stateDir?: string): Planne
       pluginId: api.id,
       runtimeConfig: api.runtime.config
     }),
-    cronClient: createOpenClawCronClient(api.runtime.cron),
+    cronClient: createOpenClawCronClient({
+      runtime: api.runtime.cron,
+      systemRunner: api.runtime.system?.runCommandWithTimeout,
+      stateDir: resolvedStateDir
+    }),
     stateDir: resolvedStateDir
   };
 }
@@ -95,14 +100,11 @@ async function buildRuntimePlannerStatus(runtime: PlannerRuntime) {
 async function runPlannerCliCommand(args: {
   action: PlannerCliCommand;
   api: OpenClawPluginApi;
-  profile?: Parameters<typeof plannerSetup>[0]["profile"];
+  profile?: PlannerCliProfileOptions;
 }): Promise<string | { deletedJobs: number } | { syncedJobs: number } | { createdJobs: number } | Awaited<ReturnType<typeof buildPlannerStatus>>> {
   return withPlannerRuntime(args.api, async (runtime) => {
     switch (args.action) {
       case "setup":
-        if (!args.profile) {
-          throw new Error("planner setup requires profile settings");
-        }
         return plannerSetup({
           db: runtime.db,
           cronClient: runtime.cronClient ?? {
@@ -116,14 +118,14 @@ async function runPlannerCliCommand(args: {
           },
           configStore: runtime.configStore,
           openClawHome: runtime.stateDir,
-          profile: args.profile
+          profile: resolvePlannerCliProfile({
+            config: await runtime.configStore.getConfig(),
+            options: args.profile
+          })
         });
       case "status":
         return buildRuntimePlannerStatus(runtime);
       case "reconfigure":
-        if (!args.profile) {
-          throw new Error("planner reconfigure requires profile settings");
-        }
         return plannerReconfigure({
           db: runtime.db,
           cronClient: runtime.cronClient ?? {
@@ -136,7 +138,10 @@ async function runPlannerCliCommand(args: {
             }
           },
           configStore: runtime.configStore,
-          profile: args.profile
+          profile: resolvePlannerCliProfile({
+            config: await runtime.configStore.getConfig(),
+            options: args.profile
+          })
         });
       case "export":
         return plannerExport({ db: runtime.db });
@@ -183,7 +188,14 @@ function registerPlannerCliCommands(program: CliCommandBuilder, api: OpenClawPlu
   planner
     .command("setup")
     .description("Run first-time planner setup and create default reminder jobs.")
-    .action(async (profile: Parameters<typeof plannerSetup>[0]["profile"]) => {
+    .option("--timezone <iana>", "Timezone for planner reminders.")
+    .option("--morning-time <HH:MM>", "Morning reminder time.")
+    .option("--evening-time <HH:MM>", "Evening reminder time.")
+    .option("--weekly-review-day <MO|TU|WE|TH|FR|SA|SU>", "Weekly review day.")
+    .option("--weekly-review-time <HH:MM>", "Weekly review reminder time.")
+    .option("--proactive-messaging", "Enable proactive reminder jobs.")
+    .option("--no-proactive-messaging", "Disable proactive reminder jobs.")
+    .action(async (profile: PlannerCliProfileOptions) => {
       const result = await runPlannerCliCommand({
         action: "setup",
         api,
@@ -206,7 +218,14 @@ function registerPlannerCliCommands(program: CliCommandBuilder, api: OpenClawPlu
   planner
     .command("reconfigure")
     .description("Update planner schedule settings and resync reminder jobs.")
-    .action(async (profile: Parameters<typeof plannerSetup>[0]["profile"]) => {
+    .option("--timezone <iana>", "Timezone for planner reminders.")
+    .option("--morning-time <HH:MM>", "Morning reminder time.")
+    .option("--evening-time <HH:MM>", "Evening reminder time.")
+    .option("--weekly-review-day <MO|TU|WE|TH|FR|SA|SU>", "Weekly review day.")
+    .option("--weekly-review-time <HH:MM>", "Weekly review reminder time.")
+    .option("--proactive-messaging", "Enable proactive reminder jobs.")
+    .option("--no-proactive-messaging", "Disable proactive reminder jobs.")
+    .action(async (profile: PlannerCliProfileOptions) => {
       const result = await runPlannerCliCommand({
         action: "reconfigure",
         api,
