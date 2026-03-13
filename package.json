@@ -1,5 +1,5 @@
 {
-  "name": "@xiaobaige/openclaw-personal-planner",
+  "name": "@xiaobaige/personal-planner",
   "version": "0.1.0",
   "description": "OpenClaw personal planner plugin with bundled skill, local planner memory, and scheduled reviews.",
   "license": "MIT",
