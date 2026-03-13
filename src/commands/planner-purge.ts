@@ -2,8 +2,8 @@ import { existsSync, rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 
 import type { PlannerConfigStore } from "../config/plugin-config.js";
-import { deletePlannerJobs } from "../cron/delete-jobs.js";
-import type { CronClient } from "../cron/sync-job.js";
+import { deletePlannerJobs } from "../app/cron/delete-jobs.js";
+import type { CronClient } from "../app/cron/sync-job.js";
 
 export async function plannerPurge(args: {
   db: DatabaseSync;

@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { createMemoryCronClient } from "../../src/cron/ensure-default-jobs";
-import { evaluateBootstrapState } from "../../src/install/first-run-check";
-import { runPlannerBootstrap } from "../../src/install/bootstrap";
+import { createMemoryCronClient } from "../../src/app/cron/ensure-default-jobs";
+import { evaluateBootstrapState } from "../../src/app/bootstrap/first-run-check";
+import { runPlannerBootstrap } from "../../src/app/bootstrap/bootstrap";
 import { createPlannerDatabase } from "../../src/storage/db";
 import { listCronBindings } from "../../src/storage/repos/cron-bindings";
 

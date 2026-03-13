@@ -1,7 +1,8 @@
+import type { DatabaseSync } from "node:sqlite";
+
+import { getPluginState, setPluginState } from "../../storage/repos/plugin-state.js";
 import { createPlannerCronDefinition, ensureDefaultJobs } from "../cron/ensure-default-jobs.js";
 import type { CronClient } from "../cron/sync-job.js";
-import { getPluginState, setPluginState } from "../storage/repos/plugin-state.js";
-import type { DatabaseSync } from "node:sqlite";
 import { evaluateBootstrapState, type BootstrapCheckInput } from "./first-run-check.js";
 
 export type BootstrapMessenger = {

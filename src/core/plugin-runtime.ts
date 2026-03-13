@@ -2,7 +2,7 @@ import os from "node:os";
 import path from "node:path";
 
 import type { OpenClawRuntimeConfig } from "../config/plugin-config.js";
-import type { CronClient, PlannerCronJob } from "../cron/sync-job.js";
+import type { CronClient, PlannerCronJob } from "../app/cron/sync-job.js";
 
 export type OpenClawCronRuntime = {
   upsertJob(job: {
@@ -112,7 +112,7 @@ type OpenClawListedCronJob = {
   name: string;
 };
 
-function inferOpenClawProfileArgs(stateDir: string, homeDir = os.homedir()): string[] {
+export function inferOpenClawProfileArgs(stateDir: string, homeDir = os.homedir()): string[] {
   const normalized = path.resolve(stateDir);
 
   if (normalized === path.join(homeDir, ".openclaw-dev")) {
@@ -130,7 +130,7 @@ function inferOpenClawProfileArgs(stateDir: string, homeDir = os.homedir()): str
   return [];
 }
 
-function parsePlannerSchedule(schedule: string): { expr: string; tz?: string } {
+export function parsePlannerSchedule(schedule: string): { expr: string; tz?: string } {
   const parts = new Map<string, string>();
 
   for (const segment of schedule.split(";")) {
@@ -288,8 +288,3 @@ export function createOpenClawCronClient(args: {
 
   return undefined;
 }
-
-export {
-  inferOpenClawProfileArgs,
-  parsePlannerSchedule
-};

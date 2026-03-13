@@ -10,7 +10,7 @@ import {
   createMemoryCronClient,
   createPlannerCronDefinition,
   ensureDefaultJobs
-} from "../../src/cron/ensure-default-jobs";
+} from "../../src/app/cron/ensure-default-jobs";
 import { buildPlannerStatus } from "../../src/commands/planner-status";
 import { plannerPurge } from "../../src/commands/planner-purge";
 import { plannerSetup } from "../../src/commands/planner-setup";

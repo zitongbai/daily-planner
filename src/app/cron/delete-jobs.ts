@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { deleteCronBinding, listCronBindings } from "../storage/repos/cron-bindings.js";
+import { deleteCronBinding, listCronBindings } from "../../storage/repos/cron-bindings.js";
 import type { CronClient } from "./sync-job.js";
 
 export async function deletePlannerJobs(args: {

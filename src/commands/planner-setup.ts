@@ -1,8 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import type { PlannerConfigStore } from "../config/plugin-config.js";
-import { ensureDefaultJobs, createPlannerCronDefinition } from "../cron/ensure-default-jobs.js";
-import type { CronClient } from "../cron/sync-job.js";
+import { ensureDefaultJobs, createPlannerCronDefinition } from "../app/cron/ensure-default-jobs.js";
+import type { CronClient } from "../app/cron/sync-job.js";
 import { setPluginState } from "../storage/repos/plugin-state.js";
 import { saveUserProfile } from "../storage/repos/user-profile.js";
 import type { PlannerSettings } from "../storage/schema.js";

@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { buildDailyPlanningContext } from "../../src/tools/planner_get_daily_context";
-import { capturePlannerItem } from "../../src/tools/planner_capture_item";
+import { buildDailyPlanningContext } from "../../src/tools/daily-context";
+import { capturePlannerItem } from "../../src/tools/capture-item";
 import { createPlannerDatabase } from "../../src/storage/db";
 import { saveItem } from "../../src/storage/repos/items";
 import type { PlannerItem } from "../../src/storage/schema";

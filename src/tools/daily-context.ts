@@ -1,5 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import type { OpenClawPluginApi } from "../core/plugin-runtime.js";
+import { withPlannerRuntime } from "../core/planner-context.js";
 import { listItems } from "../storage/repos/items.js";
 import type { PlannerItem } from "../storage/schema.js";
 
@@ -54,3 +56,27 @@ export const plannerGetDailyContextTool = {
   id: "planner_get_daily_context",
   description: "Build a concise list of the most relevant planner items for today."
 };
+
+export function registerPlannerGetDailyContextTool(api: OpenClawPluginApi) {
+  api.registerTool({
+    name: plannerGetDailyContextTool.id,
+    label: "Planner Daily Context",
+    description: plannerGetDailyContextTool.description,
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        now: { type: "string" }
+      },
+      required: ["now"]
+    },
+    async execute(_toolCallId: string, params: Record<string, unknown>) {
+      return withPlannerRuntime(api, async (runtime) =>
+        buildDailyPlanningContext({
+          db: runtime.db,
+          now: String(params.now ?? new Date().toISOString())
+        })
+      );
+    }
+  } as any);
+}

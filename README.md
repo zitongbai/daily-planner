@@ -22,6 +22,11 @@ The current repository is designed to be developed and tested without a local
 OpenClaw runtime. Runtime verification against a real OpenClaw host is deferred
 until a later release phase.
 
+The plugin shell is being refactored to follow the same broad structure as the
+official plugin at `/Users/baizitong/projects/openclaw-lark`. Keep that
+repository open when changing plugin registration, runtime helpers, command
+registrars, or tool modules.
+
 ## Install
 
 Install as an OpenClaw plugin:
@@ -84,6 +89,17 @@ openclaw plugins uninstall personal-planner
 ```
 
 ## Local Development
+
+The repository now separates:
+
+- plugin shell code under `src/index.ts`, `src/core`, `src/commands`,
+  `src/services`, and `src/tools`
+- planner application code under `src/app`, `src/storage`, and planner domain
+  modules
+
+When restructuring plugin-facing code, use `/Users/baizitong/projects/openclaw-lark`
+as the structural reference for thin entrypoints and registrar-oriented module
+layout.
 
 The required local verification path for the initial phase does not depend on
 OpenClaw being installed:

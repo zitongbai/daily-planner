@@ -1,5 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import type { OpenClawPluginApi } from "../core/plugin-runtime.js";
+import { withPlannerRuntime } from "../core/planner-context.js";
 import { listCheckins } from "../storage/repos/checkins.js";
 import { listItems } from "../storage/repos/items.js";
 
@@ -26,3 +28,23 @@ export const plannerGetWeeklyReviewContextTool = {
   id: "planner_get_weekly_review_context",
   description: "Summarize recent planner activity for the weekly review."
 };
+
+export function registerPlannerGetWeeklyReviewContextTool(api: OpenClawPluginApi) {
+  api.registerTool({
+    name: plannerGetWeeklyReviewContextTool.id,
+    label: "Planner Weekly Context",
+    description: plannerGetWeeklyReviewContextTool.description,
+    parameters: {
+      type: "object",
+      additionalProperties: false,
+      properties: {}
+    },
+    async execute() {
+      return withPlannerRuntime(api, async (runtime) =>
+        buildWeeklyReviewContext({
+          db: runtime.db
+        })
+      );
+    }
+  } as any);
+}
