@@ -102,6 +102,8 @@ describe("planner lifecycle commands", () => {
     expect(cronClient.listJobs()).toEqual([]);
     const config = await configStore.getConfig();
     expect(config.setupCompleted).toBe(false);
+    expect(() => db.prepare("SELECT COUNT(*) AS count FROM cron_bindings").get()).not.toThrow();
+    db.close();
   });
 
   it("reconfigure disables proactive jobs when reminders are turned off", async () => {

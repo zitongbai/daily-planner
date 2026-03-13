@@ -23,7 +23,6 @@ export async function plannerPurge(args: {
   args.db.exec("DELETE FROM checkins");
   args.db.exec("DELETE FROM item_history");
   args.db.exec("DELETE FROM cron_bindings");
-  args.db.close();
 
   const plannerDir = `${args.openClawHome}/personal-planner`;
 
